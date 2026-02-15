@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================
+// TABLE PRINCIPALE : PERSONNES
+// ============================================
+model Person {
+  id          String   @id @default(cuid())
+
+  firstName   String
+  lastName    String
+  birthName   String?
+  gender      String   @default("UNKNOWN")
+
+  birthDate   String?
+  birthPlace  String?
+  deathDate   String?
+  deathPlace  String?
+
+  profession  String?
+  notes       String?
+  photoUrl    String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  familiesAsHusband Family[]      @relation("Husband")
+  familiesAsWife    Family[]      @relation("Wife")
+  childInFamilies   FamilyChild[]
+  events            Event[]
+}
+
+model Family {
+  id            String   @id @default(cuid())
+
+  husbandId     String?
+  husband       Person?  @relation("Husband", fields: [husbandId], references: [id], onDelete: SetNull)
+
+  wifeId        String?
+  wife          Person?  @relation("Wife", fields: [wifeId], references: [id], onDelete: SetNull)
+
+  marriageDate  String?
+  marriagePlace String?
+  divorceDate   String?
+
+  unionType     String   @default("MARRIAGE")
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  children      FamilyChild[]
+}
+
+model FamilyChild {
+  id          String @id @default(cuid())
+
+  familyId    String
+  family      Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  personId    String
+  person      Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  birthOrder  Int    @default(0)
+  childType   String @default("BIOLOGICAL")
+
+  @@unique([familyId, personId])
+}
+
+model Event {
+  id          String   @id @default(cuid())
+
+  personId    String
+  person      Person   @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  type        String
+  date        String?
+  place       String?
+  description String?
+
+  createdAt   DateTime @default(now())
+}
+
+model Source {
+  id          String   @id @default(cuid())
+
+  title       String
+  type        String?
+  date        String?
+  repository  String?
+  url         String?
+  filePath    String?
+  notes       String?
+
+  createdAt   DateTime @default(now())
+}
