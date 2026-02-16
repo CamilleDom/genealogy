@@ -6,11 +6,10 @@ console.log(`📂 Base de données : ${dbPath}`);
 
 const db = new Database(dbPath);
 
-// Activer les clés étrangères
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
-// Créer les tables
+// Créer les tables si elles n'existent pas
 db.exec(`
   CREATE TABLE IF NOT EXISTS Person (
     id TEXT PRIMARY KEY,
@@ -78,14 +77,18 @@ db.exec(`
   );
 `);
 
-console.log("✅ Tables créées");
+console.log("✅ Tables créées / vérifiées");
 
-// Fonction pour générer un ID unique
+// Générateur d'ID unique
 function cuid(): string {
-  return "c" + Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
+  return (
+    "c" +
+    Math.random().toString(36).substring(2, 15) +
+    Date.now().toString(36)
+  );
 }
 
-// Nettoyage
+// Nettoyage complet
 db.exec("DELETE FROM FamilyChild");
 db.exec("DELETE FROM Event");
 db.exec("DELETE FROM Family");
@@ -94,6 +97,7 @@ db.exec("DELETE FROM Source");
 
 const now = new Date().toISOString();
 
+// Prepared statements
 const insertPerson = db.prepare(`
   INSERT INTO Person (id, firstName, lastName, birthName, gender, birthDate, birthPlace, deathDate, deathPlace, profession, createdAt, updatedAt)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -115,7 +119,7 @@ const insertEvent = db.prepare(`
 `);
 
 // ============================================
-// PERSONNES
+// IDs stables
 // ============================================
 const ids = {
   jeanBaptiste: cuid(),
@@ -133,33 +137,6 @@ const ids = {
   sophie: cuid(),
 };
 
-const people = [
-  [ids.jeanBaptiste, "Jean-Baptiste", "DUPONT", null, "MALE", "1840-03-15", "Lyon, Rhône", "1910-11-22", "Lyon, Rhône", "Cantonnier"],
-  [ids.marieJeanne, "Marie-Jeanne", "MARTIN", "MARTIN", "FEMALE", "1845-07-08", "Villeurbanne, Rhône", "1915-01-30", "Lyon, Rhône", "Couturière"],
-  [ids.pierre, "Pierre", "DUPONT", null, "MALE", "1870-05-12", "Lyon, Rhône", "1940-08-03", "Saint-Étienne, Loire", "Menuisier"],
-  [ids.marguerite, "Marguerite", "BERNARD", "BERNARD", "FEMALE", "1875-12-25", "Grenoble, Isère", "1950-04-17", "Saint-Étienne, Loire", "Institutrice"],
-  [ids.augusteRoux, "Auguste", "ROUX", null, "MALE", "1868-09-01", "Marseille, Bouches-du-Rhône", "1935-06-20", "Marseille, Bouches-du-Rhône", "Forgeron"],
-  [ids.louiseFabre, "Louise", "FABRE", "FABRE", "FEMALE", "1872-02-14", "Aix-en-Provence, Bouches-du-Rhône", "1945-09-10", "Marseille, Bouches-du-Rhône", null],
-  [ids.jean, "Jean", "DUPONT", null, "MALE", "1900-01-20", "Saint-Étienne, Loire", "1975-12-05", "Paris", "Comptable"],
-  [ids.henriette, "Henriette", "ROUX", "ROUX", "FEMALE", "1905-06-30", "Marseille, Bouches-du-Rhône", "1980-03-12", "Paris", "Secrétaire"],
-  [ids.michel, "Michel", "DUPONT", null, "MALE", "1935-04-10", "Paris", "2010-07-25", "Paris", "Ingénieur"],
-  [ids.francoise, "Françoise", "DUPONT", null, "FEMALE", "1938-11-03", "Paris", null, null, "Infirmière"],
-  [ids.catherine, "Catherine", "MOREAU", "MOREAU", "FEMALE", "1940-08-22", "Bordeaux, Gironde", null, null, "Professeure"],
-  [ids.philippe, "Philippe", "DUPONT", null, "MALE", "1965-02-14", "Paris", null, null, "Architecte"],
-  [ids.sophie, "Sophie", "DUPONT", null, "FEMALE", "1968-09-07", "Paris", null, null, "Médecin"],
-];
-
-const insertMany = db.transaction(() => {
-  for (const p of people) {
-    insertPerson.run(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], now, now);
-  }
-});
-insertMany();
-console.log(`   ${people.length} personnes créées`);
-
-// ============================================
-// FAMILLES
-// ============================================
 const familyIds = {
   f1: cuid(),
   f2: cuid(),
@@ -168,71 +145,72 @@ const familyIds = {
   f5: cuid(),
 };
 
-const families = [
-  [familyIds.f1, ids.jeanBaptiste, ids.marieJeanne, "1865-06-15", "Lyon, Rhône", "MARRIAGE"],
-  [familyIds.f2, ids.augusteRoux, ids.louiseFabre, "1895-04-20", "Marseille, Bouches-du-Rhône", "MARRIAGE"],
-  [familyIds.f3, ids.pierre, ids.marguerite, "1898-09-10", "Saint-Étienne, Loire", "MARRIAGE"],
-  [familyIds.f4, ids.jean, ids.henriette, "1930-05-25", "Paris", "MARRIAGE"],
-  [familyIds.f5, ids.michel, ids.catherine, "1962-07-14", "Paris", "MARRIAGE"],
-];
+// ============================================
+// INSERTION EN TRANSACTION (rapide et atomique)
+// ============================================
+const seedAll = db.transaction(() => {
+  // --- PERSONNES ---
+  // Génération 1 : Arrière-grands-parents
+  insertPerson.run(ids.jeanBaptiste, "Jean-Baptiste", "DUPONT", null, "MALE", "1840-03-15", "Lyon, Rhône", "1910-11-22", "Lyon, Rhône", "Cantonnier", now, now);
+  insertPerson.run(ids.marieJeanne, "Marie-Jeanne", "MARTIN", "MARTIN", "FEMALE", "1845-07-08", "Villeurbanne, Rhône", "1915-01-30", "Lyon, Rhône", "Couturière", now, now);
 
-const insertFamilies = db.transaction(() => {
-  for (const f of families) {
-    insertFamily.run(f[0], f[1], f[2], f[3], f[4], f[5], now, now);
-  }
+  // Génération 2 : Grands-parents
+  insertPerson.run(ids.pierre, "Pierre", "DUPONT", null, "MALE", "1870-05-12", "Lyon, Rhône", "1940-08-03", "Saint-Étienne, Loire", "Menuisier", now, now);
+  insertPerson.run(ids.marguerite, "Marguerite", "BERNARD", "BERNARD", "FEMALE", "1875-12-25", "Grenoble, Isère", "1950-04-17", "Saint-Étienne, Loire", "Institutrice", now, now);
+  insertPerson.run(ids.augusteRoux, "Auguste", "ROUX", null, "MALE", "1868-09-01", "Marseille, Bouches-du-Rhône", "1935-06-20", "Marseille, Bouches-du-Rhône", "Forgeron", now, now);
+  insertPerson.run(ids.louiseFabre, "Louise", "FABRE", "FABRE", "FEMALE", "1872-02-14", "Aix-en-Provence, Bouches-du-Rhône", "1945-09-10", "Marseille, Bouches-du-Rhône", null, now, now);
+
+  // Génération 3 : Parents
+  insertPerson.run(ids.jean, "Jean", "DUPONT", null, "MALE", "1900-01-20", "Saint-Étienne, Loire", "1975-12-05", "Paris", "Comptable", now, now);
+  insertPerson.run(ids.henriette, "Henriette", "ROUX", "ROUX", "FEMALE", "1905-06-30", "Marseille, Bouches-du-Rhône", "1980-03-12", "Paris", "Secrétaire", now, now);
+
+  // Génération 4 : Personne racine + fratrie
+  insertPerson.run(ids.michel, "Michel", "DUPONT", null, "MALE", "1935-04-10", "Paris", "2010-07-25", "Paris", "Ingénieur", now, now);
+  insertPerson.run(ids.francoise, "Françoise", "DUPONT", null, "FEMALE", "1938-11-03", "Paris", null, null, "Infirmière", now, now);
+  insertPerson.run(ids.catherine, "Catherine", "MOREAU", "MOREAU", "FEMALE", "1940-08-22", "Bordeaux, Gironde", null, null, "Professeure", now, now);
+
+  // Génération 5 : Enfants
+  insertPerson.run(ids.philippe, "Philippe", "DUPONT", null, "MALE", "1965-02-14", "Paris", null, null, "Architecte", now, now);
+  insertPerson.run(ids.sophie, "Sophie", "DUPONT", null, "FEMALE", "1968-09-07", "Paris", null, null, "Médecin", now, now);
+
+  // --- FAMILLES ---
+  insertFamily.run(familyIds.f1, ids.jeanBaptiste, ids.marieJeanne, "1865-06-15", "Lyon, Rhône", "MARRIAGE", now, now);
+  insertFamily.run(familyIds.f2, ids.augusteRoux, ids.louiseFabre, "1895-04-20", "Marseille, Bouches-du-Rhône", "MARRIAGE", now, now);
+  insertFamily.run(familyIds.f3, ids.pierre, ids.marguerite, "1898-09-10", "Saint-Étienne, Loire", "MARRIAGE", now, now);
+  insertFamily.run(familyIds.f4, ids.jean, ids.henriette, "1930-05-25", "Paris", "MARRIAGE", now, now);
+  insertFamily.run(familyIds.f5, ids.michel, ids.catherine, "1962-07-14", "Paris", "MARRIAGE", now, now);
+
+  // --- ENFANTS ---
+  insertChild.run(cuid(), familyIds.f1, ids.pierre, 1, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f2, ids.henriette, 1, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f3, ids.jean, 1, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f4, ids.michel, 1, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f4, ids.francoise, 2, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f5, ids.philippe, 1, "BIOLOGICAL");
+  insertChild.run(cuid(), familyIds.f5, ids.sophie, 2, "BIOLOGICAL");
+
+  // --- ÉVÉNEMENTS ---
+  insertEvent.run(cuid(), ids.jean, "MILITARY", "1918", "Verdun", "Service militaire pendant la Première Guerre mondiale", now);
+  insertEvent.run(cuid(), ids.jean, "RESIDENCE", "1925", "Paris", "Installation à Paris pour le travail", now);
+  insertEvent.run(cuid(), ids.michel, "EDUCATION", "1957", "Paris", "Diplôme d'ingénieur de l'École Centrale", now);
+  insertEvent.run(cuid(), ids.philippe, "EDUCATION", "1988", "Paris", "Diplôme d'architecte", now);
 });
-insertFamilies();
-console.log(`   ${families.length} familles créées`);
 
-// ============================================
-// ENFANTS
-// ============================================
-const children = [
-  [cuid(), familyIds.f1, ids.pierre, 1, "BIOLOGICAL"],
-  [cuid(), familyIds.f2, ids.henriette, 1, "BIOLOGICAL"],
-  [cuid(), familyIds.f3, ids.jean, 1, "BIOLOGICAL"],
-  [cuid(), familyIds.f4, ids.michel, 1, "BIOLOGICAL"],
-  [cuid(), familyIds.f4, ids.francoise, 2, "BIOLOGICAL"],
-  [cuid(), familyIds.f5, ids.philippe, 1, "BIOLOGICAL"],
-  [cuid(), familyIds.f5, ids.sophie, 2, "BIOLOGICAL"],
-];
-
-const insertChildren = db.transaction(() => {
-  for (const c of children) {
-    insertChild.run(c[0], c[1], c[2], c[3], c[4]);
-  }
-});
-insertChildren();
-console.log(`   ${children.length} liens enfants créés`);
-
-// ============================================
-// ÉVÉNEMENTS
-// ============================================
-const events = [
-  [cuid(), ids.jean, "MILITARY", "1918", "Verdun", "Service militaire pendant la Première Guerre mondiale"],
-  [cuid(), ids.jean, "RESIDENCE", "1925", "Paris", "Installation à Paris pour le travail"],
-  [cuid(), ids.michel, "EDUCATION", "1957", "Paris", "Diplôme d'ingénieur de l'École Centrale"],
-  [cuid(), ids.philippe, "EDUCATION", "1988", "Paris", "Diplôme d'architecte"],
-];
-
-const insertEvents = db.transaction(() => {
-  for (const e of events) {
-    insertEvent.run(e[0], e[1], e[2], e[3], e[4], e[5], now);
-  }
-});
-insertEvents();
-console.log(`   ${events.length} événements créés`);
+// Exécuter la transaction
+seedAll();
 
 // Vérification
-const personCount = db.prepare("SELECT COUNT(*) as count FROM Person").get() as { count: number };
-const familyCount = db.prepare("SELECT COUNT(*) as count FROM Family").get() as { count: number };
-const childCount = db.prepare("SELECT COUNT(*) as count FROM FamilyChild").get() as { count: number };
-const eventCount = db.prepare("SELECT COUNT(*) as count FROM Event").get() as { count: number };
+const counts = {
+  persons: (db.prepare("SELECT COUNT(*) as c FROM Person").get() as { c: number }).c,
+  families: (db.prepare("SELECT COUNT(*) as c FROM Family").get() as { c: number }).c,
+  children: (db.prepare("SELECT COUNT(*) as c FROM FamilyChild").get() as { c: number }).c,
+  events: (db.prepare("SELECT COUNT(*) as c FROM Event").get() as { c: number }).c,
+};
 
 console.log("\n✅ Seed terminé !");
-console.log(`   ${personCount.count} personnes en base`);
-console.log(`   ${familyCount.count} familles en base`);
-console.log(`   ${childCount.count} liens enfants en base`);
-console.log(`   ${eventCount.count} événements en base`);
+console.log(`   ${counts.persons} personnes`);
+console.log(`   ${counts.families} familles`);
+console.log(`   ${counts.children} liens enfants`);
+console.log(`   ${counts.events} événements`);
 
 db.close();
