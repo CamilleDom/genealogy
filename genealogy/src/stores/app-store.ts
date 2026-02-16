@@ -10,7 +10,7 @@ interface AppState {
   rootPersonId: string | null;
   setRootPersonId: (id: string | null) => void;
 
-  // Panneau latéral ouvert/fermé
+  // Sidebar ouvert/fermé (desktop)
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
