@@ -1,0 +1,5 @@
+Prénom;Nom;Genre;Date naissance;Lieu naissance;Date décès;Lieu décès;Profession;Prénom père;Nom père;Prénom mère;Nom mère
+Albert;EINSTEIN;M;1879-03-14;Ulm, Allemagne;1955-04-18;Princeton, USA;Physicien;Hermann;EINSTEIN;Pauline;KOCH
+Marie;CURIE;F;07/11/1867;Varsovie, Pologne;04/07/1934;Sancellemoz, France;Physicienne;Władysław;SKŁODOWSKI;Bronisława;SKŁODOWSKA
+Isaac;NEWTON;M;1643;Woolsthorpe, Angleterre;1727;Londres, Angleterre;Physicien;;;Hannah;AYSCOUGH
+Charles;DARWIN;M;12/02/1809;Shrewsbury, Angleterre;19/04/1882;Downe, Angleterre;Naturaliste;Robert;DARWIN;Susannah;WEDGWOOD

@@ -842,8 +842,11 @@ Finalise l'application :
 2. Crée une page 404 personnalisée
 3. Ajoute des loading states (skeletons)
 4. Ajoute des toasts de confirmation (sonner)
-5. Crée un script de seed avec des données de test réalistes
-6. Génère un README.md complet avec instructions d'installation
+5. Faire les pages maps et timeline
+6. Ajouter des evenement/periode marquant à la timeline pour visualuser les différentes periodes 
+7. Ajouter la possibiliter d'exporter toutes les données
+8. Ajouter place de marriage comme paramètre
+9. Génère un README.md complet avec instructions d'installation
 
 Assure-toi que tout compile sans erreur TypeScript.
 ```

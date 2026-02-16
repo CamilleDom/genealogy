@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   ReactFlow,
   Background,
@@ -8,6 +8,8 @@ import {
   MiniMap,
   useNodesState,
   useEdgesState,
+  useReactFlow,
+  ReactFlowProvider,
   type Node,
   type Edge,
 } from "@xyflow/react";
@@ -15,8 +17,9 @@ import "@xyflow/react/dist/style.css";
 
 import { PersonNode } from "./PersonNode";
 import { FamilyNode } from "./FamilyNode";
-import { PersonDetailPanel } from "./PersonDetailPanel";
+import { PersonSidePanel } from "./PersonSidePanel";
 import { TreeControls } from "./TreeControls";
+import { useTreeStore } from "@/stores/tree-store";
 import { Loader2, TreePine } from "lucide-react";
 
 const nodeTypes = {
@@ -27,26 +30,38 @@ const nodeTypes = {
 const initialNodes: Node[] = [];
 const initialEdges: Edge[] = [];
 
-export function FamilyTree() {
+function FamilyTreeInner() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-  const [rootId, setRootId] = useState<string | null>(null);
-  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { fitView } = useReactFlow();
+  const isFirstLoad = useRef(true);
+
+  const {
+    rootPersonId,
+    setRootPersonId,
+    ancestorDepth,
+    descendantDepth,
+    refreshCounter,
+    selectPerson,
+    navigateTo,
+    pushHistory,
+  } = useTreeStore();
+
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
 
   // ============================================
   // Chargement des données
   // ============================================
-  const fetchTree = useCallback(async (personId?: string) => {
+  const fetchTree = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     try {
       const params = new URLSearchParams();
-      if (personId) params.set("rootId", personId);
-      params.set("ancestors", "4");
-      params.set("descendants", "4");
+      if (rootPersonId) params.set("rootId", rootPersonId);
+      params.set("ancestors", ancestorDepth.toString());
+      params.set("descendants", descendantDepth.toString());
 
       const response = await fetch(`/api/tree?${params.toString()}`);
 
@@ -59,20 +74,39 @@ export function FamilyTree() {
 
       setNodes(data.nodes as Node[]);
       setEdges(data.edges as Edge[]);
-      setRootId(data.rootId);
+
+      if (data.rootId && !rootPersonId) {
+        setRootPersonId(data.rootId);
+        pushHistory(data.rootId);
+      }
+
+      // Recadrer après un court délai
+      setTimeout(() => {
+        fitView({ padding: 0.3, maxZoom: 1.2, duration: 500 });
+      }, 100);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur inconnue");
       setNodes([]);
       setEdges([]);
     } finally {
       setIsLoading(false);
+      isFirstLoad.current = false;
     }
-  }, [setNodes, setEdges]);
+  }, [
+    rootPersonId,
+    ancestorDepth,
+    descendantDepth,
+    setNodes,
+    setEdges,
+    setRootPersonId,
+    pushHistory,
+    fitView,
+  ]);
 
-  // Chargement initial
+  // Charger au montage et quand les paramètres changent
   useEffect(() => {
     fetchTree();
-  }, [fetchTree]);
+  }, [fetchTree, refreshCounter]);
 
   // ============================================
   // Interactions
@@ -81,62 +115,39 @@ export function FamilyTree() {
     (_event: React.MouseEvent, node: Node) => {
       if (node.type === "person") {
         const personId = node.id.replace("person-", "");
-        setSelectedPersonId(personId);
+        selectPerson(personId);
       }
     },
-    []
+    [selectPerson]
   );
 
   const handleNodeDoubleClick = useCallback(
     (_event: React.MouseEvent, node: Node) => {
       if (node.type === "person") {
         const personId = node.id.replace("person-", "");
-        setRootId(personId);
-        fetchTree(personId);
-        setSelectedPersonId(null);
+        navigateTo(personId);
       }
     },
-    [fetchTree]
+    [navigateTo]
   );
 
-  const handleRootChange = useCallback(
-    (id: string) => {
-      setRootId(id);
-      fetchTree(id);
-      setSelectedPersonId(null);
-    },
-    [fetchTree]
-  );
-
-  const handleNavigate = useCallback(
-    (id: string) => {
-      setRootId(id);
-      fetchTree(id);
-      setSelectedPersonId(id);
-    },
-    [fetchTree]
-  );
-
-  const handleReset = useCallback(() => {
-    fetchTree(rootId ?? undefined);
-  }, [fetchTree, rootId]);
+  const handlePaneClick = useCallback(() => {
+    useTreeStore.getState().deselectPerson();
+  }, []);
 
   // ============================================
-  // Rendu
+  // Rendu erreur
   // ============================================
   if (error && nodes.length === 0) {
     return (
-      <div className="h-full flex flex-col">
-        <TreeControls
-          rootId={rootId}
-          onRootChange={handleRootChange}
-          onReset={handleReset}
-          isLoading={isLoading}
-        />
+      <div className="h-full flex flex-col gap-4">
+        <TreeControls isLoading={isLoading} nodeCount={0} />
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <TreePine className="h-16 w-16 text-muted-foreground/20 mx-auto mb-4" />
-            <h3 className="text-lg font-medium mb-1">Aucun arbre à afficher</h3>
+            <h3 className="text-lg font-medium mb-1">
+              Aucun arbre à afficher
+            </h3>
             <p className="text-sm text-muted-foreground">{error}</p>
           </div>
         </div>
@@ -145,23 +156,21 @@ export function FamilyTree() {
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col gap-2">
       {/* Contrôles */}
       <TreeControls
-        rootId={rootId}
-        onRootChange={handleRootChange}
-        onReset={handleReset}
         isLoading={isLoading}
+        nodeCount={nodes.filter((n) => n.type === "person").length}
       />
 
       {/* Arbre + Panneau détails */}
-      <div className="flex-1 flex relative">
+      <div className="flex-1 flex relative rounded-lg border overflow-hidden">
         {/* Zone React Flow */}
         <div className="flex-1 relative">
           {isLoading && (
             <div className="absolute inset-0 bg-background/80 z-10 flex items-center justify-center">
-              <div className="flex items-center gap-3">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <div className="flex items-center gap-3 bg-card border rounded-lg px-4 py-3 shadow-sm">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
                 <span className="text-sm text-muted-foreground">
                   Chargement de l&apos;arbre...
                 </span>
@@ -176,13 +185,11 @@ export function FamilyTree() {
             onEdgesChange={onEdgesChange}
             onNodeClick={handleNodeClick}
             onNodeDoubleClick={handleNodeDoubleClick}
+            onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             fitView
-            fitViewOptions={{
-              padding: 0.3,
-              maxZoom: 1.2,
-            }}
-            minZoom={0.1}
+            fitViewOptions={{ padding: 0.3, maxZoom: 1.2 }}
+            minZoom={0.05}
             maxZoom={2}
             defaultEdgeOptions={{
               type: "smoothstep",
@@ -194,14 +201,16 @@ export function FamilyTree() {
             <Controls
               position="bottom-left"
               showInteractive={false}
-              className="!bg-card !border !shadow-sm"
+              className="!bg-card !border !shadow-sm !rounded-lg"
             />
             <MiniMap
               position="bottom-right"
+              pannable
+              zoomable
               nodeStrokeColor={(n) => {
                 if (n.type === "family") return "#f59e0b";
-                const data = n.data as { person?: { gender?: string } };
-                switch (data?.person?.gender) {
+                const d = n.data as { person?: { gender?: string } };
+                switch (d?.person?.gender) {
                   case "MALE": return "#3b82f6";
                   case "FEMALE": return "#ec4899";
                   default: return "#9ca3af";
@@ -209,28 +218,33 @@ export function FamilyTree() {
               }}
               nodeColor={(n) => {
                 if (n.type === "family") return "#fef3c7";
-                const data = n.data as { person?: { gender?: string } };
-                switch (data?.person?.gender) {
+                const d = n.data as { person?: { gender?: string } };
+                switch (d?.person?.gender) {
                   case "MALE": return "#dbeafe";
                   case "FEMALE": return "#fce7f3";
                   default: return "#f3f4f6";
                 }
               }}
               maskColor="hsl(var(--background) / 0.7)"
-              className="!bg-card !border !shadow-sm"
+              className="!bg-card !border !shadow-sm !rounded-lg"
             />
           </ReactFlow>
         </div>
 
-        {/* Panneau détails */}
-        {selectedPersonId && (
-          <PersonDetailPanel
-            personId={selectedPersonId}
-            onClose={() => setSelectedPersonId(null)}
-            onNavigate={handleNavigate}
-          />
-        )}
+        {/* Panneau latéral */}
+        <PersonSidePanel />
       </div>
     </div>
+  );
+}
+
+// Wrapper avec ReactFlowProvider
+import React from "react";
+
+export function FamilyTree() {
+  return (
+    <ReactFlowProvider>
+      <FamilyTreeInner />
+    </ReactFlowProvider>
   );
 }
